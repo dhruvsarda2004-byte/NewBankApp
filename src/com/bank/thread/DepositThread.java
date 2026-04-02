@@ -16,6 +16,6 @@ public class DepositThread extends Thread {
 
     @Override
     public void run() {
-        account.deposit(amount);
+        account.deposit(amount); // the amount is added into the account 
     }
 }

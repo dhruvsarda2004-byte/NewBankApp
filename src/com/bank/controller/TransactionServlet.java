@@ -17,32 +17,65 @@ import java.sql.SQLException;
 
 /**
  * Controller to handle bank transactions via Servlets and Multithreading.
+ * Demonstrates the full Servlet Lifecycle: init(), service (doGet/doPost), and destroy().
  */
 @WebServlet("/TransactionServlet") // url mapping 
 public class TransactionServlet extends HttpServlet {
-    private static Account sharedAccount = new Account(1000.0); // Ek static variabvle initialize kiya which says that the initial balance is 1000 rs 
-    private TransactionDAO transactionDAO = new TransactionDAO();
+    private static Account sharedAccount; 
+    private TransactionDAO transactionDAO;
 
+    /**
+     * INIT PHASE: Called once when the servlet is first loaded.
+     * Perfect for one-time setup like DB objects or shared resources.
+     */
+    @Override
+    public void init() throws ServletException {
+        // Initialize the account with a starting balance of $1000 if not already set
+        if (sharedAccount == null) {
+            sharedAccount = new Account(1000.0);
+        }
+        // Initialize the DAO for database logging
+        transactionDAO = new TransactionDAO();
+        System.out.println("TransactionServlet init(): Resources initialized.");
+    }
+
+    /**
+     * SERVICE PHASE (GET): Handles standard page visits.
+     * Used here to show the current balance and the transaction form.
+     */
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
+        // Pass the live balance to the JSP
+        request.setAttribute("balance", sharedAccount.getBalance());
+        // Forward to the index page so users can see the form
+        request.getRequestDispatcher("index.jsp").forward(request, response);
+    }
+
+    /**
+     * SERVICE PHASE (POST): Handles form submissions (Deposits/Withdrawals).
+     * This processes the heavy logic and multithreading.
+     */
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
         String type = request.getParameter("type");
-        String amountStr = request.getParameter("amount");
-        String message = "";
-        boolean transactionSuccess = false;
+        String amountStr = request.getParameter("amount"); // string because http sends text 
+        String message = ""; // what jsp will show 
+        boolean transactionSuccess = false; // flag
 
         try {
             double amount = Double.parseDouble(amountStr);
 
-            // Step 1: Perform Transaction Logic (Multithreaded)
+            // Using Multithreading for transaction logic
             if (type.equalsIgnoreCase("deposit")) {
-                DepositThread depositThread = new DepositThread(sharedAccount, amount);
+                DepositThread depositThread = new DepositThread(sharedAccount, amount); 
                 depositThread.start();
                 depositThread.join();
                 message = "Successfully deposited: $" + amount;
                 transactionSuccess = true;
-            } else if (type.equalsIgnoreCase("withdraw")) {
+                
+            } else if (type.equalsIgnoreCase("withdraw")) { 
                 WithdrawalRunnable withdrawalRunnable = new WithdrawalRunnable(sharedAccount, amount);
-                Thread withdrawThread = new Thread(withdrawalRunnable);
+                Thread withdrawThread = new Thread(withdrawalRunnable); 
                 withdrawThread.start();
                 withdrawThread.join();
 
@@ -57,12 +90,11 @@ public class TransactionServlet extends HttpServlet {
                 message = "Error: Invalid transaction type!";
             }
 
-            // Step 2: Attempt Database Logging (Independent of Transaction Success UI)
+            // Database Logging (Independent of Transaction Success UI)
             if (transactionSuccess) {
                 try {
                     transactionDAO.saveTransaction(new TransactionRecord(type, amount, sharedAccount.getBalance()));
                 } catch (SQLException e) {
-                    // Do not overwrite the success message, just append a warning
                     message += " (Note: Transaction history could not be logged to database.)";
                     e.printStackTrace();
                 }
@@ -77,9 +109,20 @@ public class TransactionServlet extends HttpServlet {
             e.printStackTrace();
         }
 
+        // Prepare response and forward to result page
         request.setAttribute("message", message);
-        request.setAttribute("success", transactionSuccess); // Pass the status flag
+        request.setAttribute("success", transactionSuccess); 
         request.setAttribute("balance", sharedAccount.getBalance());
         request.getRequestDispatcher("result.jsp").forward(request, response);
+    }
+
+    /**
+     * DESTROY PHASE: Called once before the servlet is taken out of service.
+     * Used for cleaning up resources or logging shutdown events.
+     */
+    @Override
+    public void destroy() {
+        transactionDAO = null; // Mark for garbage collection
+        System.out.println("TransactionServlet destroy(): Cleanup completed.");
     }
 }
